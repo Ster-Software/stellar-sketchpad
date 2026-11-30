@@ -1,0 +1,21 @@
+{
+  "$schema": "../manifest.schema.json",
+  "name": "sketchpad",
+  "publisher": "ster-software",
+  "displayName": "Sketchpad",
+  "version": "0.1.0",
+  "description": "Schetsen en diagrammen tekenen in je project, als .sketch.svg, en ze meesturen naar een chat. Agents kunnen er zelf in tekenen.",
+  "icon": "icon.png",
+  "repository": "Ster-Software/stellar-sketchpad",
+  "main": "main.mjs",
+  "mcp": "mcp.mjs",
+  "engines": { "stellar": ">=2.0.0" },
+  "permissions": ["files"],
+  "activityBar": { "title": "Sketchpad" },
+  "panels": [{ "id": "sketch", "title": "%panel%", "icon": "icon.png" }],
+  "commands": [
+    { "id": "sketchpad.open", "title": "%command.open%", "icon": "Palette" },
+    { "id": "sketchpad.new", "title": "%command.new%", "icon": "Plus" },
+    { "id": "sketchpad.reveal", "title": "%command.reveal%", "icon": "FolderOpen" }
+  ]
+}
