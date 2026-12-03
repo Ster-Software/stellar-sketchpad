@@ -102,6 +102,31 @@ test('export: asks where (the sketch\'s folder first, then the last one), writes
   assert.equal(got.toasts.at(-1).action.command, 'sketchpad.reveal');
 });
 
+test('pictures: pasted into the store by content, saved into the sketch file, back from the file when opened', async () => {
+  const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+  const id = await got.handlers.addImage({ data: PIXEL }, ctx());
+  assert.match(id, /^[a-f0-9]{40}\.png$/);
+  assert.equal(await got.handlers.addImage({ data: PIXEL }, ctx()), id, 'the same picture, the same id');
+  await assert.rejects(got.handlers.addImage({ data: 'data:text/html;base64,eA==' }, ctx()), /error\.badImage/);
+  assert.deepEqual(await got.handlers.images({ ids: [id, 'nope.png'] }, ctx()), { [id]: PIXEL });
+
+  answer = { ...answer, prompt: 'Met plaatje' };
+  const picture = { id: 'p1', type: 'image', image: id, x: 0, y: 0, w: 100, h: 100 };
+  const file = await got.handlers.saveNew({ elements: [picture] }, ctx());
+  const text = fs.readFileSync(path.join(root, file), 'utf8');
+  assert.match(text, /<image x="0" y="0" width="100" height="100" href="data:image\/png;base64,/);
+
+  // Gone from the store (another computer): opening the sketch brings it back from the file.
+  fs.rmSync(path.join(storage, 'images', id));
+  assert.deepEqual(await got.handlers.images({ ids: [id] }, ctx()), {});
+  assert.deepEqual(await got.handlers.load({ file }, ctx()), [picture]);
+  assert.deepEqual(await got.handlers.images({ ids: [id] }, ctx()), { [id]: PIXEL });
+
+  // An agent drawing in it keeps the picture in the file.
+  await got.tools.draw.run({ file, elements: [{ type: 'line', x1: 0, y1: 0, x2: 50, y2: 50 }] }, ctx());
+  assert.match(fs.readFileSync(path.join(root, file), 'utf8'), /<image /);
+});
+
 test('MCP: draw in a new sketch, add, remove by id, replace; read and list', async () => {
   const first = await got.tools.draw.run({ name: 'Diagram', elements: [
     { type: 'rect', x1: 0, y1: 0, x2: 160, y2: 60 }, { type: 'text', x: 20, y: 18, text: 'Client' },

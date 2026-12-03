@@ -121,3 +121,47 @@ test('the eraser cuts a pen stroke where it touches it, and takes a shape as a w
   // Erasing the whole stroke leaves nothing.
   assert.deepEqual(eraseAlong([stroke], [0, 0], [100, 0], 8), []);
 });
+
+const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+const PICTURE_ID = `${'a'.repeat(40)}.png`;
+const IMAGE = { id: 'i1', type: 'image', image: PICTURE_ID, x: 10, y: 20, w: 200, h: 100 };
+
+test('pictures: valid in a sketch, taken anywhere inside, moved, resized, left alone by the eraser', async () => {
+  const { cleanElements: clean, hits: touch, moved: move, resized, placedImage, eraseAt, imageIds } = await import('../shared/elements.js');
+  assert.deepEqual(clean([IMAGE, { ...IMAGE, image: 'x.png' }, { ...IMAGE, w: 2 }]), [IMAGE]);
+  assert.ok(touch(IMAGE, [100, 60]));
+  assert.ok(!touch(IMAGE, [300, 60]));
+  assert.deepEqual(move(IMAGE, 5, 5), { ...IMAGE, x: 15, y: 25 });
+  assert.deepEqual(resized(IMAGE, 100), { ...IMAGE, w: 300, h: 150 });
+  assert.equal(resized(IMAGE, -1000).h, 8);
+  const placed = placedImage(PICTURE_ID, 4000, 2000, [0, 0], 800);
+  assert.deepEqual([placed.w, placed.h, placed.x, placed.y], [800, 400, -400, -200]);
+  assert.deepEqual(eraseAt([IMAGE], [100, 60], 10), [IMAGE]);
+  assert.deepEqual(imageIds([IMAGE, { ...IMAGE, id: 'i2' }, RECT]), [PICTURE_ID]);
+});
+
+test('pictures in the file: carried in it, shown in it, read back; a missing one is left out of the picture', async () => {
+  const { parseSketchFile } = await import('../shared/sketchFile.js');
+  const svg = toSketchSvg([IMAGE, RECT], { [PICTURE_ID]: PIXEL, [`${'b'.repeat(40)}.png`]: PIXEL });
+  assert.match(svg, /<image x="10" y="20" width="200" height="100" href="data:image\/png;base64,/);
+  const back = parseSketchFile(svg);
+  assert.deepEqual(back.elements, [IMAGE, RECT]);
+  assert.deepEqual(Object.keys(back.images), [PICTURE_ID], 'only the pictures it uses');
+  assert.doesNotMatch(toSketchSvg([IMAGE]), /<image/);
+  assert.match(toPictureSvg([IMAGE], { images: { [PICTURE_ID]: PIXEL } }).svg, /<image /);
+  assert.deepEqual(parseSketchFile(toSketchSvg([IMAGE], { [PICTURE_ID]: 'data:text/html,x' })).images, {});
+});
+
+test('pictures lie under drawings: drawing order, picking and the saved file', async () => {
+  const { inDrawOrder } = await import('../shared/elements.js');
+  // A line drawn first, then a picture pasted over it: the line still shows on top.
+  const line = { id: 'l1', type: 'pen', color: 'red', width: 's', points: [[20, 50], [180, 60]] };
+  const later = { ...TEXT, id: 't2' };
+  assert.deepEqual(inDrawOrder([line, IMAGE, later]).map((el) => el.id), ['i1', 'l1', 't2']);
+  assert.equal(elementAt([line, IMAGE], [100, 55], 4).id, 'l1', 'a click on the line over the picture takes the line');
+  assert.equal(elementAt([line, IMAGE], [100, 100], 4).id, 'i1', 'next to the line it takes the picture');
+  const svg = toSketchSvg([line, IMAGE], { [PICTURE_ID]: PIXEL });
+  assert.ok(svg.indexOf('<image') < svg.indexOf('<path'), 'the picture comes first in the file, so it is drawn underneath');
+  const picture = toPictureSvg([line, IMAGE], { images: { [PICTURE_ID]: PIXEL } }).svg;
+  assert.ok(picture.indexOf('<image') < picture.indexOf('<path'), 'also in the picture sent to a chat or exported');
+});

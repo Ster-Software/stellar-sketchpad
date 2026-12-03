@@ -50,6 +50,8 @@ export function shapesOf(el) {
     case 'ellipse': return [{ tag: 'ellipse', attrs: {
       ...line, cx: (el.x1 + el.x2) / 2, cy: (el.y1 + el.y2) / 2, rx: Math.abs(el.x2 - el.x1) / 2, ry: Math.abs(el.y2 - el.y1) / 2,
     } }];
+    // The picture's id as href; whoever draws it puts the picture itself there (a data: URL).
+    case 'image': return [{ tag: 'image', attrs: { x: el.x, y: el.y, width: el.w, height: el.h, href: el.image, preserveAspectRatio: 'none' } }];
     case 'text': {
       const { size, lines } = textBox(el);
       return lines.map((text, i) => ({

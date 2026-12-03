@@ -2,13 +2,14 @@
 // (sketchpad_draw), which also shows it in the sketch panel, so the user sees what the agent drew.
 import { tools, z } from 'stellar/extension';
 import { cleanElements, contentBounds, newId } from './shared/elements.js';
-import { createSketch, listSketches, readSketch, writeSketch } from './lib/project.mjs';
-import { messageOf, rootOf, show } from './lib/service.mjs';
+import { createSketch, listSketches, readSketch, readSketchFile, writeSketch } from './lib/project.mjs';
+import { messageOf, picturesOf, rootOf, show } from './lib/service.mjs';
 
 const FORMAT = 'Elements are JSON objects. Coordinates are px (x right, y down). Every element has type, color '
   + '(ink | red | orange | green | blue | purple; ink is black or white with the theme) and width (s | m | l: line 2/4/8 px, '
   + 'text 16/24/36 px). pen: points [[x, y], …]. line, arrow (head at x2, y2), rect, ellipse: x1, y1, x2, y2 (two corners). '
-  + 'text: x, y (top left), text (\\n for more lines).';
+  + 'text: x, y (top left), text (\\n for more lines). image (pasted by the user): x, y, w, h and image (its id); keep '
+  + 'or move them, but you cannot add new ones.';
 
 const element = z.object({
   id: z.string().optional(),
@@ -60,13 +61,15 @@ tools.register('draw', {
   run: run(async ({ file, name, elements = [], remove = [], replace = false }, ctx) => {
     const root = rootOf(ctx);
     const target = file || await createSketch(root, name || 'sketch');
-    const before = replace ? [] : await readSketch(root, target);
+    const { elements: kept, images: carried } = await readSketchFile(root, target);
+    const before = replace ? [] : kept;
     const added = cleanElements(elements);
     const gone = new Set(remove);
     const taken = new Set(before.map((el) => el.id));
     const fresh = added.map((el) => (taken.has(el.id) ? { ...el, id: newId() } : el));
     const next = [...before.filter((el) => !gone.has(el.id)), ...fresh];
-    await writeSketch(root, target, next);
+    // The pictures stay with the sketch (those it carried, and pasted ones the store has).
+    await writeSketch(root, target, next, { ...carried, ...await picturesOf(next) });
     await show(ctx, target).catch(() => {});
     return { file: target, elements: next.length, added: fresh.map((el) => el.id), bounds: contentBounds(next) };
   }),

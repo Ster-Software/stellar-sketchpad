@@ -3,7 +3,7 @@
   "name": "sketchpad",
   "publisher": "ster-software",
   "displayName": "Sketchpad",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Schetsen en diagrammen tekenen in je project, als .sketch.svg, en ze meesturen naar een chat. Agents kunnen er zelf in tekenen.",
   "icon": "icon.png",
   "repository": "Ster-Software/stellar-sketchpad",

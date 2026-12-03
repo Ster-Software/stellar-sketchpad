@@ -2,7 +2,7 @@
 // shape (a draft until the pointer is up), moving the selection, erasing, or panning (the hand, the middle button or
 // Space held). Trackpad scroll pans, pinch or ⌘ + scroll zooms. Only a finished gesture is committed (one undo step).
 import { useEffect, useRef, useState } from 'react';
-import { bounds, elementAt, eraseAlong, isEmpty, moved, newId } from '../../shared/elements.js';
+import { bounds, elementAt, eraseAlong, inDrawOrder, isEmpty, moved, newId, resized } from '../../shared/elements.js';
 import { panBy, toSketch, zoomAt } from './camera.js';
 import { Dots } from './Dots.jsx';
 import { Shape } from './Shapes.jsx';
@@ -14,6 +14,8 @@ const CURSORS = { select: 'cursor-default', hand: 'cursor-grab', text: 'cursor-t
 /** Tools that draw their own pointer: the eraser's circle, the pen's dot. */
 const OWN_POINTER = new Set(['eraser', 'pen']);
 const HIT_PX = 6;
+/** The resize handle at a selected picture's bottom-right corner, on screen. */
+const HANDLE_PX = 9;
 /** The eraser's radius on screen; its circle follows the pointer. */
 const ERASER_PX = 10;
 
@@ -43,7 +45,7 @@ function useWheel(ref, onWheel) {
   }, [ref]);
 }
 
-export function Canvas({ elements, onCommit, tool, style, camera, onCamera, size, selected, onSelect, spaceHeld, dark }) {
+export function Canvas({ elements, onCommit, tool, style, camera, onCamera, size, selected, onSelect, spaceHeld, dark, images }) {
   const ref = useRef(null);
   const gesture = useRef(null);
   const [draft, setDraft] = useState(null);
@@ -79,6 +81,12 @@ export function Canvas({ elements, onCommit, tool, style, camera, onCamera, size
       return;
     }
     if (tool === 'select') {
+      // The corner of a selected picture: resize it.
+      const chosen = elements.find((el) => el.id === selected);
+      if (chosen?.type === 'image' && Math.hypot(at[0] - (chosen.x + chosen.w), at[1] - (chosen.y + chosen.h)) <= HANDLE_PX / camera.zoom) {
+        gesture.current = { kind: 'resize', id: chosen.id, start: at, before: elements };
+        return;
+      }
       const hit = elementAt(elements, at, tolerance);
       onSelect(hit?.id || null);
       gesture.current = hit ? { kind: 'move', id: hit.id, start: at, before: elements } : null;
@@ -109,6 +117,8 @@ export function Canvas({ elements, onCommit, tool, style, camera, onCamera, size
     if (g.kind === 'move') {
       const [dx, dy] = [at[0] - g.start[0], at[1] - g.start[1]];
       setLive(g.before.map((el) => (el.id === g.id ? moved(el, dx, dy) : el)));
+    } else if (g.kind === 'resize') {
+      setLive(g.before.map((el) => (el.id === g.id ? resized(el, at[0] - g.start[0]) : el)));
     } else if (g.kind === 'erase') {
       const from = g.last;
       g.last = at;
@@ -131,7 +141,7 @@ export function Canvas({ elements, onCommit, tool, style, camera, onCamera, size
     gesture.current = null;
     if (!g) return;
     if (g.kind === 'draw' && draft && !isEmpty(draft)) onCommit([...elements, draft]);
-    if ((g.kind === 'move' || g.kind === 'erase') && live) onCommit(live);
+    if ((g.kind === 'move' || g.kind === 'erase' || g.kind === 'resize') && live) onCommit(live);
     setDraft(null);
     setLive(null);
   };
@@ -158,7 +168,7 @@ export function Canvas({ elements, onCommit, tool, style, camera, onCamera, size
         onPointerLeave={() => setPointer(null)}
         onDoubleClick={(e) => { if (tool === 'select') { const hit = elementAt(elements, point(e), tolerance); if (hit?.type === 'text') setEditing(hit); } }}>
         <Dots camera={camera} size={size} />
-        {shown.map((el) => <Shape key={el.id} element={el} dark={dark} />)}
+        {inDrawOrder(shown).map((el) => <Shape key={el.id} element={el} dark={dark} images={images} />)}
         {draft && <Shape element={draft} dark={dark} />}
         {tool === 'pen' && pointer && !spaceHeld && (
           <circle className="pointer-events-none" style={{ fill: colorValue(style.color, dark, { panel: true }) }}
@@ -171,6 +181,11 @@ export function Canvas({ elements, onCommit, tool, style, camera, onCamera, size
         {box && (
           <rect className="fill-none stroke-ring" strokeWidth={1.5 / camera.zoom} strokeDasharray={`${4 / camera.zoom} ${3 / camera.zoom}`}
             x={box.x - pad} y={box.y - pad} width={box.w + pad * 2} height={box.h + pad * 2} rx={4 / camera.zoom} />
+        )}
+        {selection?.type === 'image' && (
+          <rect className="fill-background stroke-ring" strokeWidth={1.5 / camera.zoom}
+            x={selection.x + selection.w - 5 / camera.zoom} y={selection.y + selection.h - 5 / camera.zoom}
+            width={10 / camera.zoom} height={10 / camera.zoom} rx={2 / camera.zoom} />
         )}
       </svg>
       {editing && <TextEditor element={editing} camera={camera} dark={dark} onDone={finishText} />}

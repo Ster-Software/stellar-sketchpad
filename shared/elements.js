@@ -2,10 +2,14 @@
 //   { id, type: 'pen', color, width, points: [[x, y], …] }
 //   { id, type: 'line' | 'arrow' | 'rect' | 'ellipse', color, width, x1, y1, x2, y2 }
 //   { id, type: 'text', color, width, x, y, text }
+//   { id, type: 'image', image, x, y, w, h }   image: the picture's id (its content hash and type, see IMAGE_ID)
 // Coordinates are in sketch units (1 = 1 px at 100 %). Everything here returns new objects; nothing is changed in place.
 import { COLOR_KEYS, DEFAULT_COLOR, DEFAULT_WIDTH, TEXT_SIZES, WIDTH_KEYS } from './palette.js';
 
-export const TYPES = ['pen', 'line', 'arrow', 'rect', 'ellipse', 'text'];
+export const TYPES = ['pen', 'line', 'arrow', 'rect', 'ellipse', 'text', 'image'];
+/** A picture's id: the SHA-1 of its bytes and its type. */
+export const IMAGE_ID = /^[a-f0-9]{40}\.(png|jpg|webp|gif)$/;
+const MIN_IMAGE = 8;
 const TWO_POINTS = new Set(['line', 'arrow', 'rect', 'ellipse']);
 const MAX_ELEMENTS = 5000;
 const MAX_POINTS = 5000;
@@ -38,6 +42,11 @@ export function cleanElement(raw) {
     return [x1, y1, x2, y2].includes(null) ? null : { ...base, x1, y1, x2, y2 };
   }
   const [x, y] = [num(raw.x), num(raw.y)];
+  if (raw.type === 'image') {
+    const [w, h] = [num(raw.w), num(raw.h)];
+    if (typeof raw.image !== 'string' || !IMAGE_ID.test(raw.image) || x === null || y === null || !(w >= MIN_IMAGE) || !(h >= MIN_IMAGE)) return null;
+    return { id: base.id, type: 'image', image: raw.image, x, y, w, h };
+  }
   const text = String(raw.text ?? '').slice(0, MAX_TEXT);
   return x === null || y === null || !text.trim() ? null : { ...base, x, y, text };
 }
@@ -70,6 +79,7 @@ export function bounds(el) {
     const { w, h } = textBox(el);
     return { x: el.x, y: el.y, w, h };
   }
+  if (el.type === 'image') return { x: el.x, y: el.y, w: el.w, h: el.h };
   return { x: Math.min(el.x1, el.x2), y: Math.min(el.y1, el.y2), w: Math.abs(el.x2 - el.x1), h: Math.abs(el.y2 - el.y1) };
 }
 
@@ -99,7 +109,8 @@ export function hits(el, point, tolerance = 6) {
   if (el.type === 'pen') return near(point, el.points, tolerance);
   if (el.type === 'line' || el.type === 'arrow') return near(point, [[el.x1, el.y1], [el.x2, el.y2]], tolerance);
   const b = bounds(el);
-  if (el.type === 'text') return point[0] >= b.x - tolerance && point[0] <= b.x + b.w + tolerance && point[1] >= b.y - tolerance && point[1] <= b.y + b.h + tolerance;
+  // Text and pictures are taken by anywhere inside them.
+  if (el.type === 'text' || el.type === 'image') return point[0] >= b.x - tolerance && point[0] <= b.x + b.w + tolerance && point[1] >= b.y - tolerance && point[1] <= b.y + b.h + tolerance;
   if (el.type === 'rect') {
     const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]];
     return near(point, corners, tolerance);
@@ -115,22 +126,31 @@ export function hits(el, point, tolerance = 6) {
 }
 
 /** The topmost element under `point`, or null. */
+/** The order elements are drawn in: pictures at the back, then lines, shapes and text in the order they were made, so
+ * what is drawn over a picture stays visible, also when the picture is pasted or moved later. */
+export const inDrawOrder = (elements) => [
+  ...elements.filter((el) => el.type === 'image'),
+  ...elements.filter((el) => el.type !== 'image'),
+];
+
+/** The topmost element at `point` as drawn (see inDrawOrder), or null. */
 export function elementAt(elements, point, tolerance) {
-  for (let i = elements.length - 1; i >= 0; i -= 1) if (hits(elements[i], point, tolerance)) return elements[i];
+  const drawn = inDrawOrder(elements);
+  for (let i = drawn.length - 1; i >= 0; i -= 1) if (hits(drawn[i], point, tolerance)) return drawn[i];
   return null;
 }
 
 /** The element moved by dx, dy. */
 export function moved(el, dx, dy) {
   if (el.type === 'pen') return { ...el, points: el.points.map(([x, y]) => [x + dx, y + dy]) };
-  if (el.type === 'text') return { ...el, x: el.x + dx, y: el.y + dy };
+  if (el.type === 'text' || el.type === 'image') return { ...el, x: el.x + dx, y: el.y + dy };
   return { ...el, x1: el.x1 + dx, y1: el.y1 + dy, x2: el.x2 + dx, y2: el.y2 + dy };
 }
 
 /** Whether the element is too small to keep (a click without dragging). */
 export function isEmpty(el) {
   if (el.type === 'text') return !el.text.trim();
-  if (el.type === 'pen') return false;
+  if (el.type === 'pen' || el.type === 'image') return false;
   return Math.hypot(el.x2 - el.x1, el.y2 - el.y1) < 2;
 }
 
@@ -150,10 +170,11 @@ export function densify(points, gap) {
 /**
  * The elements after the eraser touched `point` with `radius`: a pen stroke loses only its points under the eraser
  * and falls apart into the pieces around them (the first keeps its id); a shape or text it touches goes as a whole.
+ * Pictures stay (you draw over them; Delete takes one away).
  */
 export function eraseAt(elements, point, radius) {
   return elements.flatMap((el) => {
-    if (!hits(el, point, radius)) return [el];
+    if (el.type === 'image' || !hits(el, point, radius)) return [el];
     if (el.type !== 'pen') return [];
     const pieces = [];
     let run = [];
@@ -177,3 +198,20 @@ export function eraseAlong(elements, from, to, radius) {
   }
   return next;
 }
+
+/** A picture resized from its bottom-right corner by dx, keeping its proportions; at least MIN_IMAGE wide and high. */
+export function resized(el, dx) {
+  const ratio = el.h / el.w;
+  const w = Math.max(MIN_IMAGE, MIN_IMAGE / ratio, el.w + dx);
+  return { ...el, w, h: w * ratio };
+}
+
+/** A pasted picture of `width`×`height` px, centred on `center`, at most `max` units on its longest side. */
+export function placedImage(image, width, height, center, max) {
+  const scale = Math.min(1, max / Math.max(width, height, 1));
+  const [w, h] = [width * scale, height * scale];
+  return { id: newId(), type: 'image', image, x: center[0] - w / 2, y: center[1] - h / 2, w, h };
+}
+
+/** The ids of the pictures in `elements`, each once. */
+export const imageIds = (elements) => [...new Set(elements.filter((el) => el.type === 'image').map((el) => el.image))];
