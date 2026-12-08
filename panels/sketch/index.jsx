@@ -255,7 +255,7 @@ export default function SketchPanel() {
       onKeyDown={onKeyDown} onKeyUp={(e) => { if (e.key === ' ') setSpaceHeld(false); }} onPaste={onPaste} onCopy={onCopy}>
       <Header name={name} history={history} onSend={send} canSend={history.elements.length > 0} menu={menu}
         onSave={file ? null : saveNew} />
-      <div ref={boxRef} className="relative min-h-0 flex-1 bg-background" onDrop={onDrop}
+      <div ref={boxRef} className="relative min-h-0 flex-1" onDrop={onDrop}
         onDragOver={(e) => { if (Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault(); }}>
         {loaded && (
           <>
